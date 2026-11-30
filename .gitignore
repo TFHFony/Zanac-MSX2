@@ -1,0 +1,13 @@
+# Only the files named here go into the repository: no ROM images, build output, releases, tools or snapshots by accident.
+*
+!.gitignore
+!README.md
+!build.py
+!src/
+!src/mx2.asm
+!src/snd.asm
+!src/hud3.asm
+!src/obj.asm
+!src/menu.asm
+!data/
+!data/tile_codes.json
