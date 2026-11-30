@@ -1,10 +1,12 @@
 """Build the MSX2 smooth scroll version of Zanac: python build.py
 Needs the original 32 KB ROM (zanac.rom next to this script, or env ZANAC_ROM) and sjasmplus (env SJASMPLUS, or sjasmplus.exe
-next to this script, or the one on the PATH).  Output: build/zanac-msx2-smooth [ASCII16].rom (64 KB, ASCII16 mapper)."""
+next to this script, or the one on the PATH).  Output: build/zanac-msx2-smooth [ASCII16].rom (64 KB, ASCII16 mapper), the same
+under its release name, and patch/<release name>.ips, the IPS patch that makes it from the original ROM."""
 import os, sys, json, subprocess, shutil, hashlib
 R = os.path.dirname(os.path.abspath(__file__))
 rom = bytearray(open(os.environ.get('ZANAC_ROM', os.path.join(R, 'zanac.rom')), 'rb').read())
 assert len(rom) == 32768, 'expected the 32 KB ROM'
+original = bytes(rom)
 if hashlib.sha1(rom).hexdigest() != '46e9ed7b7f6dfda8eee266476c9ebc4dd9d8fcc2':
     print('warning: not the ROM this was made for (SHA-1 46e9ed7b7f6dfda8eee266476c9ebc4dd9d8fcc2)')
 POOLMAX = 112
@@ -179,6 +181,34 @@ for a, old, new in ((0x44A9, 0x44D4, 'g_chain'), (0x44B3, 0x44EA, 'p_chain'), (0
                     (0x44C3, 0x44F9, 's_chain'), (0x44CD, 0x44F9, 's_chain')):   # the collision tests
     patch(a, h('CD') + word(old), h('CD') + word(obj[new]))
 
+def ips(old, new):
+    """The IPS patch that turns old into new.  new may be longer: every byte beyond old is written, so the length comes out
+    right.  A record: offset (3 bytes), size (2), the bytes; size 0: a length (2) and the one byte that is repeated."""
+    def record(at, size, data): return at.to_bytes(3, 'big') + size.to_bytes(2, 'big') + data
+    def differs(i): return i >= len(old) or old[i] != new[i]
+    assert len(old) <= len(new) <= 0x10000                  # (no offset can look like the end mark "EOF", 454F46h)
+    out, i = bytearray(b'PATCH'), 0
+    while i < len(new):
+        if not differs(i):
+            i += 1
+            continue
+        j = i
+        while j < len(new) and differs(j) and j - i < 0xFFFF:
+            j += 1
+        while i < j:                                        # i..j differs: long runs of one value as repeat records
+            k = i
+            while k < j and new[k] == new[i]:
+                k += 1
+            if k - i >= 9:
+                out += record(i, 0, (k - i).to_bytes(2, 'big') + new[i:i + 1])
+            else:
+                k = i
+                while k < j and not (k + 9 <= j and new[k:k + 9] == new[k:k + 1] * 9):
+                    k += 1
+                out += record(i, k - i, new[i:k])
+            i = k
+    return bytes(out + b'EOF')
+
 out = bytes(rom) + bank2 + bank3
 name = os.path.join(B, ('stress-' if os.environ.get('POOLTEST') else '') + ('opt-' if opts else '') + 'zanac-msx2-smooth [ASCII16].rom')
 open(name, 'wb').write(out)
@@ -186,3 +216,8 @@ print('wrote', name, len(out), 'bytes, sha1', hashlib.sha1(out).hexdigest())
 if not opts and not os.environ.get('POOLTEST'):                               # the same ROM under the name it is handed out with
     open(os.path.join(B, RELEASE), 'wb').write(out)
     print('wrote', RELEASE)
+    P = os.path.join(R, 'patch'); os.makedirs(P, exist_ok=True)
+    patchfile = ips(original, out)
+    name = os.path.splitext(RELEASE)[0] + '.ips'
+    open(os.path.join(P, name), 'wb').write(patchfile)
+    print('wrote patch/' + name, len(patchfile), 'bytes, sha1', hashlib.sha1(patchfile).hexdigest())

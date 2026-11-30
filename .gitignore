@@ -11,3 +11,5 @@
 !src/menu.asm
 !data/
 !data/tile_codes.json
+!patch/
+!patch/*.ips

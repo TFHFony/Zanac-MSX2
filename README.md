@@ -5,8 +5,27 @@ smoothly, the status bar stays on the right, and the game content, graphics and 
 
 Current version: **0.80E**. Made by Claude & The File-Hunter of FONY.
 
-This repository holds the source code and the build script. **It contains no ROM images**: you need your own copy of the
-original game.
+This repository holds an IPS patch, the source code and the build script. **It contains no ROM images**: you need your own
+copy of the original game.
+
+## Patching
+
+Apply the patch in [`patch/`](patch/) to the original ROM with any IPS patcher that can make a file longer (for example
+Floating IPS or Lunar IPS). Work on a copy of the ROM.
+
+| | |
+|---|---|
+| Patch | `Zanac A.I. Enhanced - Compile (1986)[Enhanced by The File-Hunter v0.80E].ips` |
+| File to patch | `Zanac A.I. - Compile (1986) [GoodMSX] [2553]`, 32 KB |
+| SHA-1 / CRC32 of that file | `46e9ed7b7f6dfda8eee266476c9ebc4dd9d8fcc2` / `425E0D34` |
+| Result | 64 KB ROM, ASCII16 mapper |
+| SHA-1 of the result | `73e15aa27d5f1aa5cec9a8124d29eac720330583` |
+
+openMSX can also apply it while starting. It then picks the mapper of the original ROM, so name the mapper yourself:
+
+```
+openmsx -cart zanac.rom -ips "Zanac A.I. Enhanced - Compile (1986)[Enhanced by The File-Hunter v0.80E].ips" -romtype ASCII16
+```
 
 ## What you get
 
@@ -160,7 +179,8 @@ Put it next to `build.py` as `zanac.rom` (or set `ZANAC_ROM`), put sjasmplus on 
 python build.py
 ```
 
-The result is in `build/` (SHA-1 of version 0.80E: `73e15aa27d5f1aa5cec9a8124d29eac720330583`).
+The ROM is written to `build/` (SHA-1 of version 0.80E: `73e15aa27d5f1aa5cec9a8124d29eac720330583`) and the IPS patch
+to `patch/`.
 
 Build options (environment variables): `HUDROWS=2` updates two status bar rows per frame, `NOLATERSND=1` and `NOLATERHUD=1`
 keep the sound routine or the status bar update in the interrupt.
@@ -169,7 +189,8 @@ keep the sound routine or the status bar update in the interrupt.
 
 | File | Contents |
 |---|---|
-| `build.py` | Patches the original ROM and assembles everything |
+| `build.py` | Patches the original ROM, assembles everything and writes the IPS patch |
+| `patch/` | The IPS patch of the current version |
 | `src/mx2.asm` | Scrolling, interrupt, status bar and text handling, hardware detection (copied to RAM) |
 | `src/snd.asm` | Rewritten sound routine (ROM bank 3), also built for the second PSG |
 | `src/hud3.asm` | Status bar update (ROM bank 3) |
