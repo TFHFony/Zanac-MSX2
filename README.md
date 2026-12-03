@@ -45,7 +45,6 @@ openmsx -cart zanac.rom -ips "Zanac A.I. Enhanced - Compile (1986)[Enhanced by T
 * Sprite mode 2: 8 sprites per line instead of 4
 * A status bar that stays in place while the screen scrolls underneath it
 * "ROUND n" and "GAME OVER" stand still while the ground moves
-* An extra line on the title screen: "MSX2 ENHANCED BY THE FILE-HUNTER"
 
 **Rounds and ending**
 
@@ -116,7 +115,7 @@ optimisations; differences of about 0.1 point on NTSC are noise):
 ### Video memory
 
 * Transfers take **18 CPU cycles per byte instead of 29** (17 for sprite colours). The V9938/V9958 can take this in every
-  screen mode; the limit was measured in openMSX (12 cycles is too fast).
+  screen mode;
 * A scroll step writes only the new row, plus the rows the game itself drew into; the rest is moved by the scroll register.
 * The sprite table upload is unrolled, with a separate loop for the common case without ground-bound sprites.
 * Four sprite tables (two for the normal and two for the reversed sprite order), so the colour tables rarely need rewriting;
@@ -208,8 +207,7 @@ when everything is ready (`src/fadehooks.asm`, `fade_isr` in `src/swap.asm`).
 ### End credits
 
 The texts stand still as in the original, but the ground under them scrolls per pixel. The black blocks behind the texts are made
-of tiles and sprites so that the real ground shows right up to them. The logo page carries the extra lines "SMOOTH SCROLL BY
-FONY".
+of tiles and sprites so that the real ground shows right up to them. 
 
 ### Debug screen
 
@@ -236,12 +234,9 @@ Every patch in [`patch/`](patch/) is applied to the same original ROM and gives 
 ## Differences from the original
 
 * The round changes, the way into the ending and the debug screen, as described above.
-* The end credits show an extra line under the logo ("SMOOTH SCROLL BY FONY"). The black blocks behind the texts stand still
-  with the texts and have a margin of 4 pixels above and below; the real ground shows right up to them. The black of that
+* The black blocks behind the texts stand still with the texts and have a margin of 4 pixels above and below; the real ground shows right up to them. The black of that
   margin is made by up to 12 sprites that stand still on the screen (never more than 8 on a line), and the cells under a block
   hold the ground tile in every other frame. The plane stays above them.
-* On the logo page of the ending everything except the two "SMOOTH SCROLL BY FONY" lines stands two rows higher than in the
-  original, so that two rows of ground are between COMPILE and those lines.
 * The game takes random numbers from the CPU's refresh register, so a faster game gives a different random sequence.
 * Status bar changes can appear a few frames later.
 * After the start jingle the music begins one frame earlier.
