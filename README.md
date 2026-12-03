@@ -8,6 +8,8 @@ Current version: **v1.0**. Made by Claude & The File-Hunter of FONY.
 This repository holds an IPS patch, the source code and the build script. **It contains no ROM images**: you need your own
 copy of the original game.
 
+▶ **[Play it online](https://www.file-hunter.com/MSX/?id=zanac)**
+
 ## The goal
 
 * **Smooth scrolling** on MSX2
