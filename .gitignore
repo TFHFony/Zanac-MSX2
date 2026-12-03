@@ -3,13 +3,17 @@
 !.gitignore
 !README.md
 !build.py
+!credits_data.py
 !src/
 !src/mx2.asm
 !src/snd.asm
 !src/hud3.asm
 !src/obj.asm
 !src/menu.asm
+!src/swap.asm
+!src/credits.asm
 !data/
 !data/tile_codes.json
 !patch/
 !patch/*.ips
+!src/fadehooks.asm

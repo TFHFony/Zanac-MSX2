@@ -41,6 +41,8 @@ DP          EQU     #D006               ; display phase 0..8: the picture is 8 -
 HUDDIRTY    EQU     #D007
 FLUSHED     EQU     #D008
 NPAIR       EQU     #D009               ; pool codes in use
+RSW         EQU     #D03A               ; swap.asm: 1 = work is due (the tiles of a round change)
+SWAP        EQU     #B800               ; swap.asm in mapper bank 3
 HOLD        EQU     #D02F               ; 1 = picture held aligned (wipe, text on the playfield), until a map step without text
 SBUF        EQU     #D030               ; sprite table on the screen (ring mode): 0..3, 0/1 normal order, 2/3 reversed
 TGT         EQU     #D09E               ; the table that this interrupt writes
@@ -65,6 +67,9 @@ PSG2HAS     EQU     #D1D6               ; 1 = there is a second PSG
 PSG2ON      EQU     #D1D7               ; 1 = the sound effects go to it
 GOD         EQU     #D1D8               ; invincibility: 0 no, 1 invisible, 2 unlimited lives
 PANAFAST    EQU     #D1D9               ; Panasonic: what port 41h gets for the main loop (0 = 5.37 MHz)
+FADE        EQU     #D1EC               ; 4 bytes: the fade before the end credits (fadehooks.asm, fade_isr in swap.asm)
+KEEPALC     EQU     #D1F0               ; word, a ROM address: high byte not 0 = this round change is ours, the ALC is kept
+STARTLV     EQU     #D1EB               ; debug screen: the round a new game starts in, 0 = not chosen (round 1)
 MCUR        EQU     #D1DA               ; debug screen: the line of the arrow
 MPREV       EQU     #D1DB               ; debug screen: the keys of the frame before
 ESCST       EQU     #D1DC               ; title screen: the state of ESC (title_key)
@@ -72,6 +77,32 @@ OWEDS       EQU     #D1DD               ; 1 = this frame's sound call has not be
 OWEDH       EQU     #D1DE               ; 1 = this frame's status bar update has not been made yet
 MHOOK       EQU     #D1DF               ; word, debug screen: what FD9Bh held
 MREGS       EQU     #D1E1               ; word, debug screen: registers the next interrupt sets, 0 = none
+WIPEBLANK   EQU     #D1E3               ; 1 = the rows drawn into the ring are black (ring mode made before a screen is wiped in)
+LATERMUSIC  EQU     #D1E4               ; 1 = the stage music of the new round still has to start
+LSTATE      EQU     #D1E5               ; the logo page of the ending: 0 slowing down, 1 at rest, 2 speeding up
+CELOGO      EQU     #D1E6               ; 1 = the logo page cells are in the ring (draw_row must leave those rows)
+CELOGG      EQU     #D1E7               ; ring row of screen row 0 when they were drawn
+LCNT        EQU     #D1E8               ; ticks until the next step of the slowing down
+CEACT       EQU     #D4F0               ; the credits pages: 1 = the page engine runs (cr_ in bank 2)
+CEON        EQU     #D4F1               ; 1 = the cells of the page are in the ring
+CEV         EQU     #D4F2               ; 1 = table sets CEPA and CEPA xor 4 hold the page's tiles
+CEPA        EQU     #D4F3               ; R#23 mod 8 of the sets that were made
+CEREQ       EQU     #D4F4               ; R#23 mod 8 of the last frame, while the sets are not valid
+CEBI        EQU     #D4F5               ; tiles of the page made so far
+CEN         EQU     #D4F6               ; tiles in the page
+CEST        EQU     #D4F7               ; 1 = the page is shown, 2 = the gap after it, 4 = a page we do not know
+CETIM       EQU     #D4F8               ; word: ticks shown / gap
+CEPTR       EQU     #D4FA               ; word: the page in bank 2
+CECEL       EQU     #D4FC               ; word: its table of cells
+CEBLD       EQU     #D4FE               ; 1 = the sets are being made
+CESPP       EQU     #D1E9               ; word: the sprites of the page in bank 2 (cr_spr)
+CEFP        EQU     #D4DF               ; f' of the set being built (0 or 4)
+CEFL        EQU     #D4DE               ; flags of the code being built (bit 0: ground above, bit 1: ground below)
+ROWLEN      EQU     20                  ; a row of the cells table: first column, cells, mixed cells left, right, type, composite no., 14 codes
+EBLK        EQU     #D4DC               ; 1 = the display stays blank at the start of the ending until the credits run
+EBCT        EQU     #D4DD               ; frames of it
+ETC         EQU     #D4EF               ; ENDTEST build: frames in round 8
+CES         EQU     #D4FF               ; scratch: the table set being written
 MBUF        EQU     #D700               ; debug screen: one tile
 MENU        EQU     #B000               ; menu.asm in mapper bank 3
 PCHAIN      EQU     #9A7D               ; the player test of obj.asm
@@ -160,10 +191,9 @@ RTARGET     EQU     #D094               ; ... and where it goes, by one per tick
 RLOGO       EQU     #D095               ; 4 = the group with the logo, that comes to rest
 RHOLD       EQU     #D096               ; word: ticks the ground still rests
 RN          EQU     #D098               ; cells of the row that is copied
-ROLLSPEED   EQU     #20                 ; 1 pixel per frame (the game scrolls its ending with 80h = 4)
-ROLLGAP     EQU     4                   ; map rows after a group is in, before the game goes on to the next one
+ROLLSPEED   EQU     #80                 ; 4 pixels per frame: the speed of the original ending
 LOGOROWS    EQU     4                   ; rows the logo goes on after it is in, before it slows down
-LOGOHOLD    EQU     500                 ; ticks of rest at the logo, slowing down included
+LOGOHOLD    EQU     900                 ; ticks of rest at the logo page
 
             ORG     #8000
 ; ---- entered from the stub at 4004h with bank 2 in page 2
@@ -237,6 +267,20 @@ start:      di
             inc     a
             ld      (TXPAUSE),a
             ld      (#E11F),a           ; the game's sprite byte count: not set yet when the first interrupt comes, and a
+            ld      (WIPEBLANK),a       ; (RAM is not empty at power on)
+            ld      (LATERMUSIC),a
+            ld      (FADE),a
+            ld      (KEEPALC + 1),a
+            ld      (CELOGO),a
+            ld      (LSTATE),a
+            ld      (CEACT),a
+            ld      (EBLK),a
+            ld      (CEON),a
+            ld      (CESPP),a
+            ld      (CESPP + 1),a
+            IFDEF   ENDTEST
+            ld      (ETC),a
+            ENDIF
             call    psg2_init           ; count that is no multiple of 4 would keep sat_up going for ever (turbo R).
             call    cpu_init
             jp      #513F
@@ -268,6 +312,7 @@ psg2_init:  ld      hl,CPUHAS           ; the switches of the debug screen: noth
 .z:         ld      (hl),a
             inc     hl
             djnz    .z
+            ld      (STARTLV),a
             out     (#A0),a
             ld      a,#33               ; a mark in register 0 of the machine's own PSG
             out     (#A1),a
@@ -531,8 +576,71 @@ isr_hud:    ld      a,(OWEDH)
             ld      (OWEDH),a
             ret
 ; 9396h  CALL 4306h : the work of the tick is done, the game goes to wait for the next frame.  All registers and flags kept.
-wait_hook:  call    later
+wait_hook:  call    music_later
+            call    later
             jp      #4306
+
+; 413Ah  CALL 4163h : the stage music of the new round.  It starts when the round is on the screen and the scroll begins
+; (music_later), not while its tiles are made: the work of ring mode would make it stutter.
+h_music:    ld      a,1
+            ld      (LATERMUSIC),a
+            ret
+; the first tick after the round change: the music of the round (4163h).  All registers and flags kept.
+music_later:
+            push    af
+            ld      a,(LATERMUSIC)
+            or      a
+            jr      z,.no
+            ld      a,(#E102)
+            and     #A0                 ; bit 5: the round change is not finished; bit 7: back to the title
+            jr      z,.go
+            bit     7,a
+            jr      z,.no               ; (not yet)
+            xor     a
+            ld      (LATERMUSIC),a      ; (no more music for a game that has ended)
+            jr      .no
+.go:        ld      a,(MODE)
+            or      a
+            jr      z,.no               ; (ring mode first)
+            ld      a,(EBLK)            ; (the ending: and its tiles loaded, the picture shown)
+            or      a
+            jr      nz,.no
+            ld      (LATERMUSIC),a
+            push    bc
+            push    de
+            push    hl
+            push    ix
+            push    iy
+            ex      af,af'
+            push    af
+            ex      af,af'
+            exx
+            push    bc
+            push    de
+            push    hl
+            exx
+            ld      a,i
+            push    af
+            di
+            call    #4F33               ; fade_later: the round's music (4163h), or the ending's
+            pop     af
+            jp      po,.off
+            ei
+.off:       exx
+            pop     hl
+            pop     de
+            pop     bc
+            exx
+            ex      af,af'
+            pop     af
+            ex      af,af'
+            pop     iy
+            pop     ix
+            pop     hl
+            pop     de
+            pop     bc
+.no:        pop     af
+            ret
 later:      push    af
             push    hl
             ld      hl,(OWEDS)          ; L = sound, H = status bar
@@ -925,6 +1033,8 @@ ring_exit:  push    af
 ring_leave: ld      a,(MODE)
             or      a
             ret     z
+            ld      a,#FF
+            ld      (ROUND),a           ; no pool: getpool must not keep pool 10 for what comes next
             xor     a                   ; nothing owed for the status bar any more
             ld      (OWEDH),a
             call    txt_leave
@@ -1054,6 +1164,7 @@ codeaddr:   ld      l,a
 ring_enter: ld      a,1
             ld      (MODE),a
             xor     a
+            ld      (RSW),a
             ld      (SPOS),a
             ld      (PEND),a
             ld      (STEPS),a
@@ -1072,9 +1183,9 @@ ring_enter: ld      a,1
             ld      a,#FF
             ld      (GLAST),a
             ; pool of this round
-            ld      a,(#E701)
+            call    getpool
             ld      (ROUND),a
-            cp      9                   ; 0 = the ending, 1..8
+            cp      11                  ; 0 = the ending, 1..8, 9 and 10 = the last fortress
             jr      c,.rn
             ld      a,1
 .rn:        ld      hl,pooltab
@@ -1249,6 +1360,12 @@ repl:       push    hl
 ; BC = VDP port (the game's), AF' = VDP status.  The exchange of AF below mirrors the original code exactly.
 v_isr:      push    bc
             call    video_frame
+            ld      a,(EBLK)
+            or      a
+            call    nz,blank_step
+            ld      a,(FADE)            ; into or out of the black before the end credits (fadehooks.asm)
+            or      a
+            call    nz,#442F            ; fade_call
             pop     bc
             ; ground bound sprites follow the picture: as far behind as the map (8 - DP), plus 8 for every map step drawn since the
             ; entities were processed (in a tick they run before the scroll controller)
@@ -1323,6 +1440,9 @@ v_isr:      push    bc
             ld      a,(TGT)             ; the table just written goes on the screen
             ld      (SBUF),a
             call    show_sprites
+            ld      a,(CEACT)           ; the credits: the cells of the page move with the ring (after the registers and the sprites)
+            or      a
+            call    nz,ce_hook
             jp      #444A
 
 ; the table to write: one of the two of this order, never the one on the screen.  A table that always gets the same order keeps
@@ -1449,6 +1569,11 @@ video_frame:
             ld      a,(#E700)
             bit     0,a                 ; the scroll write of this interrupt draws the pending steps
             jr      z,video_regs
+            call    getpool
+            ld      hl,ROUND
+            cp      (hl)
+            jr      nz,video_regs       ; (another pool: the scroll write sets everything up again; SPOS stays that of the picture,
+                                        ; which ring_leave copies back into the old name table)
             ld      a,(PEND)
             ld      (STEPS),a
             ld      b,a
@@ -1467,10 +1592,6 @@ video_frame:
             sub     b
             and     31
             ld      (SPOS),a
-            ld      a,(#E701)
-            ld      hl,ROUND
-            cp      (hl)
-            jr      nz,video_regs       ; (another round: everything is set up again by the scroll write)
             ; the new rows at once: with a short vertical blank the top of the picture is shown soon after this
             ld      a,b
             or      a
@@ -1509,6 +1630,9 @@ video_regs: call    mask_any
             ld      (OFF),a
             ld      e,23
             call    wreg
+            IFDEF   ENDTEST
+            call    etest
+            ENDIF
             ld      a,(OFF)
             and     7
             ld      d,a                 ; fine scroll = table set
@@ -1575,11 +1699,11 @@ v_scrollwr: ld      ix,#E700
             ld      a,(MODE)
             or      a
             jr      z,.enter
-            ld      a,(#E701)
+            call    getpool
             ld      hl,ROUND
             cp      (hl)
             jr      z,.rows
-            call    ring_leave          ; another round: other pool
+            call    ring_leave          ; another pool
 .enter:     call    ring_enter
             ld      ix,#E700
             call    .rows
@@ -1590,7 +1714,7 @@ v_scrollwr: ld      ix,#E700
 ; After a scroll step the ring rows already show the right tiles (the map moved by exactly that row), so only these are drawn: the new
 ; rows at the top, rows with a mask, and the rows that now hold something the game wrote into the old picture (or a masked text).
 .rows:      call    latch
-            ld      a,(STEPS)
+.nsw:       ld      a,(STEPS)
             or      a
             jp      z,.scan
             ld      hl,TOUCH
@@ -1755,7 +1879,19 @@ mark_redo:  add     a,REDO & #FF
             ret
 
 ; write screen row A (0..23) of the latched scroll write into the ring (interrupts off).  Changes AF BC DE HL IY.
-draw_row:   ld      a,e                 ; E = row
+draw_row:   ld      a,(CELOGO)          ; the logo page of the ending is in the ring: leave its rows alone
+            or      a
+            jr      z,.go
+            ld      a,(LATSPOS)
+            add     a,e
+            ld      hl,CELOGG
+            sub     (hl)
+            and     31
+            cp      3
+            jr      c,.go
+            cp      23
+            ret     c
+.go:        ld      a,e                 ; E = row
             ld      (DRAWNR),a
             call    rowptr
             ld      (ROWSRC),hl
@@ -1769,7 +1905,15 @@ draw_row:   ld      a,e                 ; E = row
             ld      (ROWDST),hl
             ld      a,1
             call    vsetw
-            ld      a,(TXQ)             ; a ring row with cells of our text?
+            ld      a,(WIPEBLANK)       ; ring mode made before a wipe-in: the screen starts black
+            or      a
+            jr      z,.nw
+            ld      b,24
+            ld      a,BLANK
+.bk:        out     (VDPD),a
+            djnz    .bk
+            ret
+.nw:        ld      a,(TXQ)             ; a ring row with cells of our text?
             cp      #FF
             jr      z,.norm
             ld      b,a
@@ -2136,6 +2280,7 @@ mask_any:   ld      hl,#E180
 
 ; 4177h  LD HL,E700h : the screen is wiped / built up cell by cell (round change): show the screen rows exactly, hold until a step
 h_wipe:     push    af
+            call    wipe_prep
             xor     a
             ld      (DPWAIT),a
             ld      a,8
@@ -2144,6 +2289,83 @@ h_wipe:     push    af
             ld      (HOLD),a
             pop     af
             ld      hl,#E700
+            ret
+
+; The new round's screen is about to be wiped in; until now the screen was black.  Ring mode for the new round (its pool, the table
+; sets: 300 ms or more) is made now, where nobody sees it, and not at the first scroll step, where the picture would stand still.  The
+; interrupt does it as it does at the first scroll step (a scroll write is made to be due); this waits for it.  All registers, the
+; interrupt state and the video interrupt enable bit as they were.
+wipe_prep:  ld      a,(MODE)
+            or      a
+            jr      z,.need
+            call    getpool
+            ld      hl,ROUND
+            cp      (hl)
+            ret     z                   ; ring mode, and the pool of this round: nothing to do
+.need:      push    bc
+            push    de
+            push    hl
+            ld      a,i
+            push    af                  ; P/V = interrupts were on
+            ld      a,(#F3E0)
+            push    af                  ; the video interrupt enable as it was
+            di
+            call    ring_leave
+            ld      a,1
+            ld      (WIPEBLANK),a
+            ld      hl,#E700
+            set     0,(hl)              ; a scroll write is due
+            ld      a,(#F3E0)
+            or      #20
+            ld      (#F3E0),a
+            ld      e,1
+            call    wreg                ; (the interrupt switches it off again itself)
+            ld      bc,300              ; frames: never wait for ever
+.w:         ei
+            halt
+            di
+            ld      a,(MODE)
+            or      a
+            jr      nz,.done
+            ld      a,(#F3E0)
+            or      #20
+            ld      (#F3E0),a
+            ld      e,1
+            call    wreg
+            dec     bc
+            ld      a,b
+            or      c
+            jr      nz,.w
+.done:      xor     a
+            ld      (WIPEBLANK),a
+            ld      hl,TOUCH            ; nothing is announced: the wipe-in writes its cells itself
+            ld      b,24
+.ct:        ld      (hl),a
+            set     6,l                 ; PMASK
+            ld      (hl),a
+            res     6,l
+            inc     l
+            djnz    .ct
+            ld      a,(#E701)
+            or      a
+            jr      nz,.nb
+            ld      a,(#E102)
+            and     #28
+            jr      z,.nb
+            ld      a,1                 ; the ending: its tiles are still being loaded, the display stays blank (see video_regs)
+            ld      (EBLK),a
+            xor     a
+            ld      (EBCT),a
+.nb:        pop     af
+            ld      (#F3E0),a
+            ld      e,1
+            call    wreg
+            pop     af
+            jp      po,.off
+            ei
+.off:       pop     hl
+            pop     de
+            pop     bc
             ret
 
 POOLBUF:    DS      POOLMAX + 1         ; the pool of the round being played
@@ -2990,13 +3212,7 @@ rowptr:     ld      hl,SEGSW
 
 ; latch, and in the ending the next row of the rolling credits into the new map rows
 lroll:      call    latch
-            ld      a,(ROUND)
-            or      a
-            ret     nz
-            ld      a,(RSTATE)
-            or      a
-            ret     z
-            jp      roll_rows
+            ret
 
 ; 46DDh  CALL 4ACEh : the credits start: their code (only needed in the ending, where the text caches are free) into RAM
 roll_init:  push    af
@@ -3010,15 +3226,26 @@ roll_init:  push    af
             ld      de,#F000
             ld      bc,roll_end - #F000
             ldir
+            ld      hl,logo_rom
+            ld      de,#EB00
+            ld      bc,logo_end - #EB00
+            ldir
             ld      a,1
             ld      (#7000),a
             call    roll_start
+            ld      de,ce_backup        ; the logo tiles, which the pages borrow, once more in the video memory
+            call    ce_call
             ei
             pop     hl
             pop     de
             pop     bc
             pop     af
             jp      #4ACE
+
+; swap.asm (mapper bank 3, page 2 only while it runs; interrupts are off): A = 0 the change (carry = not possible), 1 the work that is
+; due, 2 all of it.  Bank 1 comes back.  Keeps the flags of the call.
+swapcall:   scf                         ; (the in-place round change of swap.asm is not used)
+            ret
 code2_end:
             ASSERT  code2_end <= #DE00
             ENT
@@ -3049,6 +3276,60 @@ title_line: push    af
             pop     bc
             pop     af
             jp      #5C28
+; 425Ah (patched in build.py, instead of ld a,8 : sub (ix+1)): a new game starts in the round chosen on the debug screen.  Z (from
+; before) = go on from the round reached (ESC and fire): as it is.
+start_level: jr     z,.k
+            ld      a,(STARTLV)
+            or      a
+            jr      z,.k
+            ld      (ix+1),a
+.k:         ld      a,8
+            sub     (ix+1)
+            ret
+; the map stream's round change (command 96DEh, patched in build.py): the game loads the new map without a pause and goes on.  Here the
+; round changes as it does after a boss: the new map pointer in E722h and bit 5 of E102h, so that the game wipes the screen and
+; changes round at the wipe.
+; Round 7 does not change round here: its map stream loops back to its own start (B785h) until the last boss is beaten, and the game
+; then goes to round 8 by its own route (with its own fade).  Nor does the ending (bit 3 of E102h): its map stream uses the same
+; command, and a wipe there stops the credits.  In both the command is left as it is.
+round_hook: ld      a,(#E102)
+            and     8
+            jp      nz,#9433
+            ld      a,(#E701)
+            cp      7
+            jp      z,#9433
+            ld      (#E722),hl
+            ld      (KEEPALC),hl        ; the ALC stays as at the original's change (alc_zero, alc_add in fadehooks.asm)
+            push    hl
+            ld      hl,#E102
+            set     5,(hl)
+            pop     hl
+            jp      #9433
+; The pool of tile codes: the round.  In the last fortress of round 8: 8 for part 1 (kind 10h in E157h), 9 for parts 2 and 3 (11h, 12h:
+; another map with other tiles), and 10 for all three once swap.asm has changed the pool to it during part 1 (ROUND = 10; not after
+; the time of part 1 is over).  Changes AF.
+getpool:    ld      a,(#E701)
+            cp      8
+            ret     nz
+            ld      a,(#E157)
+            and     #1F
+            cp      #10
+            jr      c,.eight
+            cp      #11
+            jr      nc,.later
+            ld      a,(#E150)
+            cp      #0E
+            jr      z,.eight
+            ld      a,(ROUND)
+            cp      10
+            ret     z
+.eight:     ld      a,8
+            ret
+.later:     ld      a,(ROUND)
+            cp      10
+            ret     z
+            ld      a,9
+            ret
 t_dash:     db      0,0,0,#3E,0,0,0,0
 t_colour:   db      #70,#70,#70,#70,#70,#70,#70,#70
 t_text:     db      "MSX2 ENHANCED BY THE FILE-HUNTER"
@@ -3263,6 +3544,84 @@ sat_up:     ld      a,(OFF)
             jp      .r
 .rx:        inc     a
             jp      .ry
+blank_step:
+            ld      hl,EBCT
+            inc     (hl)
+            ld      a,(hl)
+            cp      250
+            jr      nc,.rel
+            cp      60                  ; (the tiles of the ending are loaded by then)
+            jr      c,.keep
+            ld      a,(CEACT)
+            or      a
+            jr      nz,.rel
+.keep:
+            ld      a,(#F3E0)           ; (the game's own interrupt tail writes R#1 from this copy)
+            and     #BF
+            ld      (#F3E0),a
+            ld      e,1
+            jp      wreg
+.rel:       xor     a
+            ld      (EBLK),a
+            ld      a,(#F3E0)
+            or      #40
+            ld      (#F3E0),a
+            ld      e,1
+            jp      wreg
+            IFDEF   ENDTEST
+etest:
+            ld      a,(#E701)
+            cp      8
+            jr      nz,.noend
+            ld      hl,ETC
+            inc     (hl)
+            ld      a,(hl)
+            cp      200
+            jr      nz,.noend
+            ld      hl,#A6F4
+            ld      (#E722),hl
+            ld      a,(#E102)
+            or      #28
+            ld      (#E102),a
+            xor     a
+            ld      (#E700),a
+            ld      a,#80
+            ld      (#E712),a
+.noend:
+            ret
+            ENDIF
+; The end of a fortress fight (bonus shown; patched in build.py at 91ECh, where the game goes on for the kinds below 0Fh).  When the map stream's
+; next command is the round change (command 9, followed by the new map pointer: it comes about 5 seconds later), the round changes now, as the game
+; does it after the fortress of round 7 (91F1h): the new map in E722h and bit 5 of E102h, so that the game wipes the screen and starts the round.
+; The other fortresses of a round go on as before.
+boss_next:  call    next_change
+            jp      nz,#4163
+            jr      round_now
+; The same when the fortress' time runs out (patched at 9087h, instead of jp z,9325h): the game's own time-over routine, then the round change
+; at once, without bonus.  The fortress object is switched off (E150h = 0).  Round 7 is left as it is: its map loops until the fortress is beaten.
+time_next:  ld      a,(#E701)
+            cp      7
+            jp      z,#9325
+            call    next_change
+            jp      nz,#9325
+            call    #9325
+            xor     a
+            ld      (#E150),a
+            call    next_change
+round_now:  ld      (KEEPALC),hl        ; (as in round_hook)
+            inc     hl
+            ld      e,(hl)
+            inc     hl
+            ld      d,(hl)
+            ld      (#E722),de
+            ld      hl,#E102
+            set     5,(hl)
+            ret
+next_change: ld     hl,(#E704)          ; Z: the map stream's next command is the round change
+            ld      a,(hl)
+            and     #0F
+            cp      9
+            ret
 code3_end:
             ASSERT  code3_end <= #EF00
             ENT
@@ -3299,34 +3658,29 @@ roll_setwrt:
             pop     hl
             ret
 
-; 475Ch  CALL 46A8h : the wait after a group (BC = 400 ticks, 1200 for the logo; carry = wait again).  Instead: until the group is
-; part of the ground and a few rows further; the logo first comes to rest in the middle of the screen.
+; 475Ch  CALL 46A8h : the wait after a group (BC = 400 ticks, 1200 for the logo; carry = wait again).  A page of text is made of
+; cells that stay on the screen while the ground scrolls under them (the page engine in bank 2, credits.inc); the logo page
+; slows the ground down to a standstill.
 roll_wait:  call    r14zero             ; (after the lines of a group)
             push    bc
             ld      a,(RSTATE)
-            or      a
-            jr      nz,.tick
-            ld      a,(#E710)           ; the speed the game scrolls at now
-            ld      (RSPEED),a
-            ld      a,b                 ; a new group
-            ld      (RLOGO),a
-            ld      hl,SMASK + 23
-            ld      b,23
-.f:         ld      a,(hl)
-            or      a
-            jr      nz,.last
-            dec     hl
-            dec     b
-            ld      a,b
+            cp      4
+            jp      z,logo_wait         ; the logo page
             cp      5
-            jr      nz,.f
-.last:      ld      a,b
-            ld      (RJ),a
+            jr      z,page_wait
+            ld      a,(#E710)           ; a new group: the speed the game scrolls at now
+            ld      (RSPEED),a
+            ld      a,b
+            ld      (RLOGO),a
+            cp      4
+            jp      z,logo_start        ; (1200 ticks: the logo page)
             ld      a,ROLLSPEED
             ld      (RTARGET),a
-            ld      a,1
+            ld      a,5
             ld      (RSTATE),a
-.tick:      ld      hl,RSPEED
+            ld      de,ce_start
+            call    ce_call
+page_wait:  ld      hl,RSPEED
             ld      a,(RTARGET)
             cp      (hl)
             jr      z,.v
@@ -3342,79 +3696,205 @@ roll_wait:  call    r14zero             ; (after the lines of a group)
             pop     bc
             ret     c
             push    bc
-            ld      a,(RSTATE)
-            cp      2
-            jr      c,.more
-            jr      nz,.rest
-            ld      a,(RLOGO)
-            cp      4
-            ld      a,(RAFTER)
-            jr      z,.logo
-            cp      ROLLGAP
-            jr      c,.more
-            xor     a                   ; next group (no carry)
-            ld      (RSTATE),a
+            ld      de,ce_tick
+            call    ce_call
+            or      a
+            jr      z,.over
+            pop     bc
+            scf
+            ret
+.over:      ld      (RSTATE),a          ; (A = 0) the page and its gap are over: no carry, the next group
             pop     bc
             ret
-.logo:      cp      LOGOROWS
-            jr      c,.more
+
+; the bank 2 routine DE, with interrupts off, and back (A is returned)
+ce_call:    di
+            ld      a,2
+            ld      (#7000),a
+            ld      hl,ce_back
+            push    hl
+            push    de
+            ret
+ce_back:    push    af
+            ld      a,1
+            ld      (#7000),a
+            call    r14zero
+            pop     af
+            ei
+            ret
+
+; in the interrupt (after R#23 is set): the page engine
+ce_hook:    ld      a,2
+            ld      (#7000),a
+            call    ce_isr
+            ld      a,1
+            ld      (#7000),a
+            ret
+
+roll_end:
+            ASSERT  roll_end <= TITLE
+            ENT
+; ---- the logo page of the ending (a second block of RAM: the text caches, which this round does not use)
+; The ground slows down, stands still, the page (logo, DIRECTOR, MOO, COMPILE and our line) is put into the ring cells where the
+; game meant it to be, stays for a while, and the map comes back.  Nothing of the map is changed.
+logo_rom:
+            DISP    #EB00
+; the first call of the logo group (BC is on the stack, RSPEED is set): our line first
+logo_start: ld      de,ce_off           ; (a page that was skipped may still be on the screen)
+            call    ce_call
+            ld      a,4
+            ld      (RSTATE),a
             xor     a
+            ld      (LSTATE),a
             ld      (RTARGET),a
+            ld      (LCNT),a
+            di
+            ld      hl,#0800 + 32 * 21 + 3      ; row 21 of the hidden table, columns 3..20
+            ld      a,4
+            call    vsetw
+            ld      hl,l_text
+            ld      b,18
+.t:         ld      a,(hl)
+            out     (VDPD),a
+            inc     hl
+            djnz    .t
+            ld      hl,#0800 + 32 * 22 + 9      ; row 22, columns 9..14
+            ld      a,4
+            call    vsetw
+            ld      hl,l_text + 18
+            ld      b,6
+.t2:        ld      a,(hl)
+            out     (VDPD),a
+            inc     hl
+            djnz    .t2
+            xor     a
+            ld      e,14
+            call    wreg
+            ei
+            ld      a,3
+            ld      (SMASK + 21),a
+            ld      a,21
+            ld      (SMASK + 24 + 21),a
+            ld      a,9
+            ld      (SMASK + 22),a
+            ld      a,15
+            ld      (SMASK + 24 + 22),a
+            jr      logo_tick
+l_text:     db      " SMOOTH SCROLL BY "
+            db      " FONY "
+
+; one tick of the logo page (BC is on the stack)
+logo_wait:
+logo_tick:  ld      hl,RSPEED
+            ld      a,(RTARGET)
+            cp      (hl)
+            jr      z,.v
+            jr      c,.down
+            inc     (hl)                ; speeding up: every tick
+            jr      .v
+.down:      ld      a,(LCNT)            ; slowing down: every second tick
+            inc     a
+            cp      2
+            jr      c,.keep
+            xor     a
+            dec     (hl)
+.keep:      ld      (LCNT),a
+.v:         ld      a,(hl)
+            ld      (#E710),a
+            ld      (#E712),a
+            ld      bc,1
+            call    #46A8               ; one tick of the game
+            pop     bc
+            ret     c
+            push    bc
+            ld      a,(LSTATE)
+            or      a
+            jr      nz,.s1
+            ld      a,(RSPEED)          ; 0: still slowing down
+            or      a
+            jr      nz,.more
+            ld      a,(OFF)
+            and     7
+            jr      nz,.more            ; (the last lines of the stop)
+            ld      de,ce_restore       ; the logo tiles, which the pages borrowed
+            call    ce_call
+            call    logo_draw
+            ld      a,1
+            ld      (LSTATE),a
             ld      hl,LOGOHOLD
             ld      (RHOLD),hl
-            ld      a,3
-            ld      (RSTATE),a
             jr      .more
-.rest:      ld      hl,(RHOLD)
+.s1:        dec     a
+            jr      nz,.s2
+            ld      hl,(RHOLD)          ; 1: at rest
             dec     hl
             ld      (RHOLD),hl
             ld      a,h
             or      l
             jr      nz,.more
-            ld      (RLOGO),a           ; on again, then as any other group
-            ld      (RAFTER),a
+            call    logo_clear
+            ld      a,2
+            ld      (LSTATE),a
             ld      a,ROLLSPEED
             ld      (RTARGET),a
-            ld      a,2
+            jr      .more
+.s2:        ld      a,(RSPEED)          ; 2: speeding up
+            cp      ROLLSPEED
+            jr      nz,.more
+            xor     a                   ; the page is over (no carry)
             ld      (RSTATE),a
+            ld      hl,SMASK
+            ld      b,48
+.z:         ld      (hl),a
+            inc     hl
+            djnz    .z
+            pop     bc
+            ret
 .more:      pop     bc
             scf
             ret
 
-; in the interrupt: the STEPS new rows of the map ring, the oldest (lowest on the screen) first
-roll_rows:  ld      a,(STEPS)
-            ld      b,a
-.l:         push    bc
-            ld      a,b
-            dec     a
-            call    rowptr              ; HL = the map row of that screen row
-            ex      de,hl
-            ld      a,(RSTATE)
-            dec     a
-            jr      nz,.in
+; the rows of the page, from the hidden table into the ring rows where the picture shows them (the ground is still)
+logo_draw:  di
+            ld      a,(OFF)
+            rrca
+            rrca
+            rrca
+            and     31
+            ld      (CELOGG),a
+            ld      a,1
+            ld      (CELOGO),a
+            ld      a,5
+.r:         ld      (RJ),a
+            call    logo_cells
             ld      a,(RJ)
-            ld      c,a
-            ld      b,0
+            inc     a
+            cp      23
+            jr      c,.r
+            xor     a
+            ld      e,14
+            call    wreg
+            ei
+            ret
+; screen row RJ: its cells (columns SMASK .. SMASK+24) from the hidden table into the ring
+logo_cells: ld      a,(RJ)
+            ld      e,a
+            ld      d,0
             ld      hl,SMASK
-            add     hl,bc
-            ld      a,(hl)              ; first column, 0 = an empty line of the group
-            or      a
-            jr      z,.copied
-            ld      c,a
-            push    bc
-            ld      bc,24
-            add     hl,bc
-            pop     bc
-            ld      a,(hl)
-            sub     c
-            jr      c,.copied
-            jr      z,.copied
-            ld      (RN),a
-            ld      l,c                 ; map row + column
-            ld      h,0
             add     hl,de
-            push    hl
-            ld      a,(RJ)              ; 10800h + 32 * row + column
+            ld      a,(hl)              ; first column, 0 = nothing on this row
+            or      a
+            ret     z
+            ld      c,a
+            ld      de,24
+            add     hl,de
+            ld      a,(hl)
+            sub     c                   ; cells
+            ret     z
+            ret     c
+            ld      (RN),a
+            push    bc
+            ld      a,(RJ)              ; hidden table: 0800h + 32 * row + column
             ld      l,a
             ld      h,0
             add     hl,hl
@@ -3423,7 +3903,7 @@ roll_rows:  ld      a,(STEPS)
             add     hl,hl
             add     hl,hl
             ld      a,h
-            add     a,#08
+            add     a,8
             ld      h,a
             ld      a,l
             add     a,c
@@ -3432,34 +3912,86 @@ roll_rows:  ld      a,(STEPS)
             call    vsetr
             ld      a,(RN)
             ld      b,a
-            pop     hl
+            ld      hl,BUF
             call    rd_any
-            xor     a                   ; R#14 = 0 again
+            pop     bc
+            call    logo_dest
+            call    ringaddr            ; ring row (CELOGG + row, two higher above the SMOOTH lines), column C
+            ld      a,1
+            call    vsetw
+            ld      a,(RN)
+            ld      b,a
+            ld      hl,BUF
+            jp      wr_any
+
+; A = the ring row of the page's screen row RJ: CELOGG + RJ, but the rows above the two SMOOTH lines (21, 22) two higher, so that a
+; row of ground is between COMPILE and them
+logo_dest:  ld      a,(RJ)
+            cp      21
+            jr      nc,.n
+            sub     2
+.n:         ld      hl,CELOGG
+            add     a,(hl)
+            ret
+
+; the map back into those ring rows
+logo_clear: di
+            ld      a,5
+.r:         ld      (RJ),a
+            call    logo_back
+            ld      a,(RJ)
+            inc     a
+            cp      23
+            jr      c,.r
+            xor     a
+            ld      (CELOGO),a
             ld      e,14
             call    wreg
-.copied:    ld      hl,RJ
-            dec     (hl)
-            ld      a,(hl)
-            cp      5
-            jr      nc,.next
-            ld      a,2                 ; the whole group is in
-            ld      (RSTATE),a
-            xor     a
-            ld      (RAFTER),a
-            ld      hl,SMASK
-            ld      b,48
-.z:         ld      (hl),a
-            inc     hl
-            djnz    .z
-            jr      .next
-.in:        ld      hl,RAFTER
-            inc     (hl)
-            jr      nz,.next
-            dec     (hl)
-.next:      pop     bc
-            djnz    .l
+            ei
             ret
-roll_end:
-            ASSERT  roll_end <= TITLE
+logo_back:  ld      a,(RJ)
+            ld      e,a
+            ld      d,0
+            ld      hl,SMASK
+            add     hl,de
+            ld      a,(hl)
+            or      a
+            ret     z
+            ld      (RAFTER),a          ; first column
+            ld      c,a
+            ld      de,24
+            add     hl,de
+            ld      a,(hl)
+            sub     c
+            ret     z
+            ret     c
+            ld      (RN),a
+            call    logo_dest
+            and     31
+            ld      e,a                 ; ring row
+            ld      hl,LATSPOS
+            sub     (hl)
+            and     31
+            cp      24
+            ret     nc                  ; (not a row of the map on the screen)
+            push    de
+            call    rowptr              ; HL = the map row
+            pop     de
+            ld      a,(RAFTER)
+            ld      c,a
+            ld      b,0
+            add     hl,bc
+            push    hl
+            ld      a,e
+            call    ringaddr
+            ld      a,1
+            call    vsetw
+            pop     hl
+            ld      a,(RN)
+            ld      b,a
+            jp      wr_any
+logo_end:
+            ASSERT  logo_end <= #ED32
             ENT
+            INCLUDE "credits.asm"
             DS      #C000 - $, #FF

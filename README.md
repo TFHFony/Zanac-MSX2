@@ -3,40 +3,68 @@
 The MSX1 version of Zanac (Compile, 1986, 32 KB ROM) on an MSX2, with **per-pixel vertical scrolling**. The playfield scrolls
 smoothly, the status bar stays on the right, and the game content, graphics and layout are those of the original.
 
-Current version: **0.80E**. Made by Claude & The File-Hunter of FONY.
+Current version: **v1.0**. Made by Claude & The File-Hunter of FONY.
 
 This repository holds an IPS patch, the source code and the build script. **It contains no ROM images**: you need your own
 copy of the original game.
 
+## The goal
+
+* **Smooth scrolling** on MSX2
+* **8 sprites on a line** instead of 4
+* As **few frame drops** as possible
+* Otherwise **the complete game, running its course as in the original**
+
+A few small adjustments were made so that everything runs as fluently as possible, but the game should still feel the same. They
+are described under [Changes to the course of the game](#changes-to-the-course-of-the-game-and-why).
+
 ## Patching
 
-Apply the patch in [`patch/`](patch/) to the original ROM with any IPS patcher that can make a file longer (for example
+Apply the patch from [`patch/`](patch/) (or from the latest release) to the original ROM with any IPS patcher that can make a file longer (for example
 Floating IPS or Lunar IPS). Work on a copy of the ROM.
 
 | | |
 |---|---|
-| Patch | `Zanac A.I. Enhanced - Compile (1986)[Enhanced by The File-Hunter v0.80E].ips` |
+| Patch | `Zanac A.I. Enhanced - Compile (1986)[Enhanced by The File-Hunter v1.0].ips` |
 | File to patch | `Zanac A.I. - Compile (1986) [GoodMSX] [2553]`, 32 KB |
 | SHA-1 / CRC32 of that file | `46e9ed7b7f6dfda8eee266476c9ebc4dd9d8fcc2` / `425E0D34` |
 | Result | 64 KB ROM, ASCII16 mapper |
-| SHA-1 of the result | `73e15aa27d5f1aa5cec9a8124d29eac720330583` |
+| SHA-1 of the result | `9c42a978c1dcf041b801831a611a24338dfe1867` |
 
 openMSX can also apply it while starting. It then picks the mapper of the original ROM, so name the mapper yourself:
 
 ```
-openmsx -cart zanac.rom -ips "Zanac A.I. Enhanced - Compile (1986)[Enhanced by The File-Hunter v0.80E].ips" -romtype ASCII16
+openmsx -cart zanac.rom -ips "Zanac A.I. Enhanced - Compile (1986)[Enhanced by The File-Hunter v1.0].ips" -romtype ASCII16
 ```
 
 ## What you get
+
+**Picture**
 
 * Smooth vertical scrolling in SCREEN 4, using the V9938's vertical scroll register
 * Sprite mode 2: 8 sprites per line instead of 4
 * A status bar that stays in place while the screen scrolls underneath it
 * "ROUND n" and "GAME OVER" stand still while the ground moves
-* End credits that scroll along with the ground
+* An extra line on the title screen: "MSX2 ENHANCED BY THE FILE-HUNTER"
+
+**Rounds and ending**
+
+* Rounds 1-6: the next round starts right after the bonus of the destroyed fortress, or at once when its time runs out
+* The next round is built while the screen is black; its music starts when the scroll starts
+* The last fortress of round 8 goes from part to part without a pause
+* From the last fortress the picture fades to black and into the end credits, and the ending music plays on without a hitch
+* End credits as in the original, now with smooth scrolling: the texts stand still on the moving ground, and the ground slows
+  down to a standstill for the ZANAC logo page
+* The A.I. that decides how hard the enemy waves are works as in the original
+
+**Speed, sound and hardware**
+
 * Far fewer skipped frames than the original game
 * Uses the R800 of a turbo R, the 5.37 MHz mode of Panasonic MSX2+ machines, and a second PSG for sound effects
-* A debug screen: CPU speed, second PSG and invincibility
+
+**Extras**
+
+* A debug screen: CPU speed, second PSG, invincibility, start round and the version number
 
 ## Requirements
 
@@ -56,11 +84,12 @@ On the debug screen: cursor up/down selects a line, space changes it.
 | TURBO | ON / OFF on a turbo R or a Panasonic with 5.37 MHz, otherwise NOT FOUND |
 | 2ND PSG | Found: YES / NO. Not found: NOT FOUND / FORCED (for a chip that cannot be read back; without a chip the sound effects are silent) |
 | INVINCIBILITY | NO / INVISIBLE (enemies cannot touch you, pick-ups still work) / UNLIMITED LIVES |
+| START ROUND | 1-8: the round a new game starts in, with the A.I. level of a new game (ESC and fire still continues from the round reached) |
 
 ## Performance
 
 A *skipped frame* is a displayed frame in which the scroll does not advance because the game did not finish its work in time.
-Measured in openMSX during automated play of rounds 1-8 (about 500,000 frames per machine; random game pauses longer than
+Measured with version 0.80D in openMSX during automated play of rounds 1-8 (about 500,000 frames per machine; random game pauses longer than
 20 frames are left out).
 
 | Machine (emulated) | Original ROM | This version | Per minute | Worst minute |
@@ -141,29 +170,82 @@ Keeping the status bar still on a scrolling screen is the most expensive part.
 
 * Letting the status bar wait after a busy game tick: no gain.
 * Keeping or pre-building the countdown timer tiles: no gain, the work only moves.
-* Skipping VDP register writes with an unchanged value: the game hangs at start-up, because it relies on rewriting to repair
-  a write that went wrong.
 * Doing the sprite colours later in the frame as well: calculated at 0.40 % to 0.34 % on NTSC, with a risk of picture errors.
 * Getting to zero on NTSC: a simulation of the measured load puts the floor around 0.05 % even without any of the added
   video work, because of the game's own heavy ticks.
 
-## Fixes made along the way
+## Changes to the course of the game, and why
 
-* A turbo R could hang at start-up: the game's sprite counter had no value yet at the first interrupt.
-* Four dummy bank-register instructions make emulators and loaders recognise the ROM as ASCII16.
-* The music on the debug screen was slow and uneven on real hardware: it waited for the frame by polling VDP status
-  register 0, and a real VDP loses that flag when it is read just as it is set
-  ([openMSX issue 2244](https://github.com/openMSX/openMSX/issues/2244)). It now uses the interrupt. This fix has been
-  tested in openMSX; confirmation on real hardware is pending.
+### Round changes
+
+In the original the picture is wiped and the next round begins when the map reaches that point. With the MSX2 picture the tiles
+and the status bar of a new round have to be made first, so every round change now goes through the wipe the game itself uses
+after a boss (new map pointer and bit 5 of E102h):
+
+* **Rounds 1-6:** when the fortress that ends a round is destroyed, the change comes right after the bonus instead of some
+  seconds later, so there is no short stretch of play between the boss and the wipe. When the time of that fortress runs out,
+  the change comes at once, without bonus.
+* **Round 7** keeps the original's route.
+* The new round is made while the screen is black (the black screen lasts about half a second longer), the wipe-in then runs as
+  in the original, and the stage music starts when the scroll starts, so music and movement begin together.
+* The A.I. level behind the enemy waves (ALC) goes through these changes exactly as at the original's change of round, so the
+  difficulty builds up as it did.
+
+### The last fortress of round 8
+
+Its three parts each have their own pictures, and the status bar borrows tile codes, so parts 2 and 3 need a different set of
+borrowed codes than part 1. The change is made while part 1 is being fought: for about 2.4 seconds after the fortress has come
+to rest, a few tile codes a frame are handed over (`src/swap.asm`, about 5 ms a frame, 13 ms at most). Picture and sound run on
+and nothing happens at the change from part to part. If part 1 is destroyed within those seconds, the rest is done at once, with
+a pause of about half a second.
+
+### From the last fortress to the end credits
+
+The original plays the sound of a round change, wipes the screen and shows the ship on an empty screen before the ending. Now the
+picture fades to black and back in (using the MSX2 palette), the ending is made while the screen is black, and its music starts
+when everything is ready (`src/fadehooks.asm`, `fade_isr` in `src/swap.asm`).
+
+### End credits
+
+The texts stand still as in the original, but the ground under them scrolls per pixel. The black blocks behind the texts are made
+of tiles and sprites so that the real ground shows right up to them. The logo page carries the extra lines "SMOOTH SCROLL BY
+FONY".
+
+### Debug screen
+
+To make the extra hardware visible and controllable, and to practise or test later rounds: CPU speed, second PSG (with FORCED for
+a chip that cannot be read back), invincibility and START ROUND.
+
+### Cartridge
+
+Four bank-register instructions that are never executed make emulators and loaders recognise the 64 KB ROM as ASCII16.
+
+## Versions
+
+Every patch in [`patch/`](patch/) is applied to the same original ROM and gives a complete version.
+
+| Version | Date | What is new | SHA-1 of the result |
+|---|---|---|---|
+| **v1.0** | 3 Dec 2026 | Next round right after the fortress (rounds 1-6, also on time-out) with the original's A.I. level; last fortress of round 8 without pauses between its parts; fade into the end credits; START ROUND on the debug screen | `9c42a978c1dcf041b801831a611a24338dfe1867` |
+| v0.85C | 2 Dec 2026 | New layout of the logo page of the ending | `59a20a9082684854fa448a5374323e65aee1a769` |
+| v0.80G | 2 Dec 2026 | End credits with texts that stand still on the smoothly scrolling ground, and a standstill for the logo page | `68a2dd1f38070f87e13da2ad88a4b402b1f4cdcb` |
+| v0.80F | 2 Dec 2026 | The next round is made during the black screen; stage music starts with the scroll | `ecf5c1fe2a877ccc7d0726139542ec4e224a0fb9` |
+| v0.80E | 30 Nov 2026 | Debug screen: second PSG can be forced when it is not found | `73e15aa27d5f1aa5cec9a8124d29eac720330583` |
+| v0.80D | 30 Nov 2026 | Smooth scrolling, static status bar, rewritten sound, object and status bar routines, turbo R, Panasonic turbo and second PSG, debug screen | `ea2f7b6c5c609d5d2c1a39f608dc17fb6ac581de` |
 
 ## Differences from the original
 
-* The end credits run at a different pace (they scroll with the ground).
-* The black screen between rounds lasts a little longer, and one frame can tear right after a round change.
+* The round changes, the way into the ending and the debug screen, as described above.
+* The end credits show an extra line under the logo ("SMOOTH SCROLL BY FONY"). The black blocks behind the texts stand still
+  with the texts and have a margin of 4 pixels above and below; the real ground shows right up to them. The black of that
+  margin is made by up to 12 sprites that stand still on the screen (never more than 8 on a line), and the cells under a block
+  hold the ground tile in every other frame. The plane stays above them.
+* On the logo page of the ending everything except the two "SMOOTH SCROLL BY FONY" lines stands two rows higher than in the
+  original, so that two rows of ground are between COMPILE and those lines.
 * The game takes random numbers from the CPU's refresh register, so a faster game gives a different random sequence.
 * Status bar changes can appear a few frames later.
 * After the start jingle the music begins one frame earlier.
-* Game logic is unchanged apart from one point: when the scroll stops, the picture first slides to a tile boundary.
+* When the scroll stops, the picture first slides to a tile boundary.
 
 ## Building
 
@@ -179,8 +261,8 @@ Put it next to `build.py` as `zanac.rom` (or set `ZANAC_ROM`), put sjasmplus on 
 python build.py
 ```
 
-The ROM is written to `build/` (SHA-1 of version 0.80E: `73e15aa27d5f1aa5cec9a8124d29eac720330583`) and the IPS patch
-to `patch/`.
+The ROM is written to `build/` (version v1.0: SHA-1 `9c42a978c1dcf041b801831a611a24338dfe1867`) and the IPS
+patch to `patch/`.
 
 Build options (environment variables): `HUDROWS=2` updates two status bar rows per frame, `NOLATERSND=1` and `NOLATERHUD=1`
 keep the sound routine or the status bar update in the interrupt.
@@ -190,12 +272,15 @@ keep the sound routine or the status bar update in the interrupt.
 | File | Contents |
 |---|---|
 | `build.py` | Patches the original ROM, assembles everything and writes the IPS patch |
-| `patch/` | The IPS patch of the current version |
+| `patch/` | The IPS patches of all versions |
 | `src/mx2.asm` | Scrolling, interrupt, status bar and text handling, hardware detection (copied to RAM) |
 | `src/snd.asm` | Rewritten sound routine (ROM bank 3), also built for the second PSG |
 | `src/hud3.asm` | Status bar update (ROM bank 3) |
 | `src/obj.asm` | Rewritten object and collision routines |
 | `src/menu.asm` | Debug screen (ROM bank 3) |
+| `src/fadehooks.asm` | Hooks in unused places of the original: fade into the end credits, A.I. level at round changes |
+| `src/swap.asm` | Gradual change of the borrowed tile codes in the last fortress, and the palette fade (ROM bank 3) |
+| `src/credits.asm`, `credits_data.py` | End credits pages: cells that stand still on the scrolling ground (ROM bank 2) |
 | `data/tile_codes.json` | Tile codes in use per round, measured in the running game |
 
 ## Testing

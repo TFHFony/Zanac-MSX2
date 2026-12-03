@@ -9,8 +9,12 @@
             DEVICE  NOSLOT64K
             INCLUDE "../build/hudsyms.inc"
             ORG     #9000
-            jp      hud_update          ; 9000h
+            jp      hud_step            ; 9000h
             jp      hud_draw            ; 9003h
+
+; the status bar update, then the step of the pool change of the last fortress (swap.asm, in this page)
+hud_step:   call    hud_update
+            jp      #B800
 
 hud_update:
             ld      a,(GENLEFT)         ; FFh: entering ring mode, everything at once
@@ -411,7 +415,7 @@ get_pair:   call    hash
             jr      nz,.next
             ld      a,l
             pop     hl
-            jr      take
+            jp      take
 .next:      pop     hl
             inc     l
             jr      .probe
@@ -452,13 +456,22 @@ get_pair:   call    hash
             call    txt_leave
             pop     de
             jr      .go
-.full:      inc     a                   ; all in use (more pairs on the screen than the pool holds, not seen): take the next
+.full:      ld      b,a
+            ld      a,(#D03A)           ; RSW: a round change is working on the pool: wait for slots instead of taking one
+            or      a
+            ld      a,b
+            jr      z,.steal
+            ld      a,1
+            ld      (POSTPONE),a
+            ld      a,BLANK
+            ret
+.steal:     inc     a                   ; all in use (more pairs on the screen than the pool holds, not seen): take the next
             cp      c
             jr      c,.f2
             xor     a
 .f2:        ld      l,a
             bit     7,(hl)              ; (but never one that the text has borrowed)
-            jr      nz,.full
+            jr      nz,.steal
 .found:     ld      (CURSOR),a
             ld      c,a
             add     a,USED & #FF

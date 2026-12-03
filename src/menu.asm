@@ -14,6 +14,7 @@ VDPC        EQU     #99
 ; tile codes of the screen (the same in all three thirds)
 C_ARROW     EQU     #01
 C_PLUS      EQU     #02
+C_SMALLV    EQU     #03                 ; a small v for the version number
 C_GREY      EQU     #05                 ; 05h..1Eh = A..Z grey, 1Fh = a grey dash
 C_BLANK     EQU     #20
 WHITEOFS    EQU     #40                 ; 60h..9Ah = 20h..5Ah white
@@ -27,6 +28,7 @@ T_GREY      EQU     2
 R_TURBO     EQU     15
 R_PSG       EQU     16
 R_GOD       EQU     17
+R_LEVEL     EQU     18
 VALCOL      EQU     17
 
             ORG     #B000
@@ -179,7 +181,7 @@ row:        ld      c,a
             cpl
             ret
 
-; NZ = the line of the cursor (MCUR 0 turbo, 1 second PSG, 2 invincibility) can be changed
+; NZ = the line of the cursor (MCUR 0 turbo, 1 second PSG, 2 invincibility, 3 start level) can be changed
 usable:     ld      a,(MCUR)
             or      a
             ret     nz                  ; the second PSG (found or not) and invincibility: always
@@ -204,7 +206,7 @@ up:         ld      a,(MCUR)
 down:       ld      a,(MCUR)
             ld      b,a
 .l:         ld      a,(MCUR)
-            cp      2
+            cp      3
             jr      z,.stay
             inc     a
             ld      (MCUR),a
@@ -223,6 +225,8 @@ change:     ld      a,(MCUR)
             jr      z,turbo
             dec     a
             jr      z,second
+            dec     a
+            jr      nz,level
             ; ---- invincibility: no, invisible (nothing of the enemy touches the ship), unlimited lives
             ld      a,(GOD)
             inc     a
@@ -237,6 +241,17 @@ change:     ld      a,(MCUR)
 .w:         ld      de,gp_test
             ld      bc,5
             ldir
+            ret
+; ---- the round a new game starts in: 1..8
+level:      ld      a,(STARTLV)
+            or      a
+            jr      nz,.n
+            inc     a
+.n:         inc     a
+            cp      9
+            jr      c,.s
+            ld      a,1
+.s:         ld      (STARTLV),a
             ret
 turbo:      ld      a,(TURBOON)
             xor     1
@@ -572,6 +587,18 @@ drawfixed:  ; empty screen, no sprites
             ldir
             ld      a,C_PLUS
             call    store
+            ; the small v: the V of the title font, two rows lower
+            ld      e,"V"
+            call    getchar
+            ld      a,(MBUF)
+            ld      (MBUF + 2),a
+            ld      a,(MBUF + 8)
+            ld      (MBUF + 10),a
+            xor     a
+            ld      (MBUF),a
+            ld      (MBUF + 1),a
+            ld      a,C_SMALLV
+            call    store
             ; the grey dash (maketiles made A..Z)
             ld      e,#2D
             call    getchar
@@ -682,6 +709,18 @@ drawvalues: ld      a,(#002D)           ; 1 MSX2, 2 MSX2+, 3 turbo R
 .go:        ld      a,R_GOD
             ld      e,T_WHITE
             call    value
+            ld      a,(STARTLV)
+            or      a
+            jr      nz,.lv
+            inc     a
+.lv:        add     a,a                 ; 2 bytes per number in S_LEVELS
+            ld      e,a
+            ld      d,0
+            ld      hl,S_LEVELS - 2
+            add     hl,de
+            ld      a,R_LEVEL
+            ld      e,T_WHITE
+            call    value
             ; the arrow in column 0
             ld      b,0
 .ar:        push    bc
@@ -698,7 +737,7 @@ drawvalues: ld      a,(#002D)           ; 1 MSX2, 2 MSX2+, 3 turbo R
 .a1:        out     (VDPD),a
             inc     b
             ld      a,b
-            cp      3
+            cp      4
             jr      c,.ar
             ret
 ; row A, from column VALCOL: HL = text, E = colour, blanks to the end of the line
@@ -731,7 +770,7 @@ GLYPHS:     db      #60,#70,#78,#7C,#78,#70,#60,#00, #90,#90,#90,#90,#90,#90,#90
 ; rows 5..9 of the title screen
 LOGOMAP:    INCBIN  "../build/title_logo.bin"
 ; row, column, colour, text
-FIXED:      db      1,29,T_PLAIN,"80E",0
+FIXED:      db      1,28,T_PLAIN,C_SMALLV,"1.0",0
             db      8,5,T_PLAIN,"ENHANCED MSX2 VERSION",0
             db      9,7,T_PLAIN,"BY THE FILE-HUNTER",0
             db      12,2,T_PLAIN,"MSX GENERATION",0
@@ -739,11 +778,13 @@ FIXED:      db      1,29,T_PLAIN,"80E",0
             db      R_TURBO,2,T_PLAIN,"TURBO",0
             db      R_PSG,2,T_PLAIN,"2ND PSG",0
             db      R_GOD,2,T_PLAIN,"INVINCIBILITY",0
+            db      R_LEVEL,2,T_PLAIN,"START ROUND",0
             db      20,5,T_GREY,"CURSOR UP-DOWN  SELECT",0
             db      21,5,T_GREY,"SPACE           CHANGE",0
             db      22,5,T_GREY,"ESC             RETURN",0
             db      6,25,T_PLAIN,"A.I.",0   ; right of the foot of the logo
             db      #FF
+S_LEVELS:   db      "1",0,"2",0,"3",0,"4",0,"5",0,"6",0,"7",0,"8",0
 S_MSX2:     db      "MSX2",0
 S_MSX2P:    db      "MSX2+",0
 S_TURBOR:   db      "TURBO-R",0
