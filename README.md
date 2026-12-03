@@ -115,7 +115,7 @@ optimisations; differences of about 0.1 point on NTSC are noise):
 ### Video memory
 
 * Transfers take **18 CPU cycles per byte instead of 29** (17 for sprite colours). The V9938/V9958 can take this in every
-  screen mode;
+  screen mode.
 * A scroll step writes only the new row, plus the rows the game itself drew into; the rest is moved by the scroll register.
 * The sprite table upload is unrolled, with a separate loop for the common case without ground-bound sprites.
 * Four sprite tables (two for the normal and two for the reversed sprite order), so the colour tables rarely need rewriting;
