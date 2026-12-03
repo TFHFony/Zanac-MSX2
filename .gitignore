@@ -17,3 +17,5 @@
 !patch/
 !patch/*.ips
 !src/fadehooks.asm
+!screenshots/
+!screenshots/*.png

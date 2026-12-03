@@ -10,6 +10,12 @@ copy of the original game.
 
 ▶ **[Play it online](https://www.file-hunter.com/MSX/?id=zanac)**
 
+## Screenshots
+
+| Title screen | Debug screen | End credits |
+|---|---|---|
+| ![Title screen](screenshots/title.png) | ![Debug screen](screenshots/debug.png) | ![End credits with the Zanac logo](screenshots/credits-logo.png) |
+
 ## The goal
 
 * **Smooth scrolling** on MSX2
