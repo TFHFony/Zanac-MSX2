@@ -296,3 +296,8 @@ sound states and more than a million object states without a difference. Builds 
 
 Zanac is a game by Compile, published by Pony Canyon (1986). All rights to the original game belong to their owners. For a
 disassembly of the original, see [mgmalheiros/zanac-re](https://github.com/mgmalheiros/zanac-re).
+
+## Links
+
+* [arnauddeklerk.com](https://www.arnauddeklerk.com)
+* [file-hunter.com](https://www.file-hunter.com)
