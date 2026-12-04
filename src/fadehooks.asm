@@ -55,6 +55,15 @@ fade_wait:  ld      a,(FADE)
             call    #4177
             ld      b,#64
             jp      #5BEC
+; from round_hook (mx2.asm), A = E701h, HL = the new map: Z = the map stream's round change stays as the original's, without a wipe.
+; That is so in round 7 (its map loops), and at the end of the stretch behind a warp circle of round 2 (to the map AAEFh): the only
+; change of any round where the round xor the high byte of the new map is A8h.
+stay:       cp      7
+            ret     z
+            xor     h
+            cp      #A8
+            ret
+            ASSERT  stay == #490A
 end48FD:    ASSERT  end48FD <= #4912
             SAVEBIN "../build/fade_48FD.bin", #48FD, end48FD - #48FD
 

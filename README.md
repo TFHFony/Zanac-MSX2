@@ -3,7 +3,7 @@
 The MSX1 version of Zanac (Compile, 1986, 32 KB ROM) on an MSX2, with **per-pixel vertical scrolling**. The playfield scrolls
 smoothly, the status bar stays on the right, and the game content, graphics and layout are those of the original.
 
-Current version: **v1.0**. Made by Claude & The File-Hunter of FONY.
+Current version: **v1.1**. Made by Claude & The File-Hunter of FONY.
 
 This repository holds an IPS patch, the source code and the build script. **It contains no ROM images**: you need your own
 copy of the original game.
@@ -33,16 +33,16 @@ Floating IPS or Lunar IPS). Work on a copy of the ROM.
 
 | | |
 |---|---|
-| Patch | `Zanac A.I. Enhanced - Compile (1986)[Enhanced by The File-Hunter v1.0].ips` |
+| Patch | `Zanac A.I. Enhanced - Compile (1986)[Enhanced by The File-Hunter v1.1].ips` |
 | File to patch | `Zanac A.I. - Compile (1986) [GoodMSX] [2553]`, 32 KB |
 | SHA-1 / CRC32 of that file | `46e9ed7b7f6dfda8eee266476c9ebc4dd9d8fcc2` / `425E0D34` |
 | Result | 64 KB ROM, ASCII16 mapper |
-| SHA-1 of the result | `9c42a978c1dcf041b801831a611a24338dfe1867` |
+| SHA-1 of the result | `148275c4e36c504a46bc4157059c1b2fc8f6b4e6` |
 
 openMSX can also apply it while starting. It then picks the mapper of the original ROM, so name the mapper yourself:
 
 ```
-openmsx -cart zanac.rom -ips "Zanac A.I. Enhanced - Compile (1986)[Enhanced by The File-Hunter v1.0].ips" -romtype ASCII16
+openmsx -cart zanac.rom -ips "Zanac A.I. Enhanced - Compile (1986)[Enhanced by The File-Hunter v1.1].ips" -romtype ASCII16
 ```
 
 ## What you get
@@ -58,6 +58,7 @@ openmsx -cart zanac.rom -ips "Zanac A.I. Enhanced - Compile (1986)[Enhanced by T
 
 * Rounds 1-6: the next round starts right after the bonus of the destroyed fortress, or at once when its time runs out
 * The next round is built while the screen is black; its music starts when the scroll starts
+* The warp circles take you where they do in the original
 * The last fortress of round 8 goes from part to part without a pause
 * From the last fortress the picture fades to black and into the end credits, and the ending music plays on without a hitch
 * End credits as in the original, now with smooth scrolling: the texts stand still on the moving ground, and the ground slows
@@ -186,13 +187,16 @@ Keeping the status bar still on a scrolling screen is the most expensive part.
 ### Round changes
 
 In the original the picture is wiped and the next round begins when the map reaches that point. With the MSX2 picture the tiles
-and the status bar of a new round have to be made first, so every round change now goes through the wipe the game itself uses
+and the status bar of a new round have to be made first, so a change of round now goes through the wipe the game itself uses
 after a boss (new map pointer and bit 5 of E102h):
 
 * **Rounds 1-6:** when the fortress that ends a round is destroyed, the change comes right after the bonus instead of some
   seconds later, so there is no short stretch of play between the boss and the wipe. When the time of that fortress runs out,
   the change comes at once, without bonus.
 * **Round 7** keeps the original's route.
+* **Warp circles:** taking a black circle changes round with its own wipe, as in the original. One circle in round 2 leads over a
+  short stretch back to the start of round 2. The tiles stay the same there, so the change at the end of that stretch runs on
+  seamlessly, as in the original.
 * The new round is made while the screen is black (the black screen lasts about half a second longer), the wipe-in then runs as
   in the original, and the stage music starts when the scroll starts, so music and movement begin together.
 * The A.I. level behind the enemy waves (ALC) goes through these changes exactly as at the original's change of round, so the
@@ -232,7 +236,8 @@ Every patch in [`patch/`](patch/) is applied to the same original ROM and gives 
 
 | Version | Date | What is new | SHA-1 of the result |
 |---|---|---|---|
-| **v1.0** | 3 Dec 2026 | Next round right after the fortress (rounds 1-6, also on time-out) with the original's A.I. level; last fortress of round 8 without pauses between its parts; fade into the end credits; START ROUND on the debug screen | `9c42a978c1dcf041b801831a611a24338dfe1867` |
+| **v1.1** | 4 Dec 2026 | The short stretch behind a warp circle of round 2 runs on into round 2 without a wipe, as in the original | `148275c4e36c504a46bc4157059c1b2fc8f6b4e6` |
+| v1.0 | 3 Dec 2026 | Next round right after the fortress (rounds 1-6, also on time-out) with the original's A.I. level; last fortress of round 8 without pauses between its parts; fade into the end credits; START ROUND on the debug screen | `9c42a978c1dcf041b801831a611a24338dfe1867` |
 | v0.85C | 2 Dec 2026 | New layout of the logo page of the ending | `59a20a9082684854fa448a5374323e65aee1a769` |
 | v0.80G | 2 Dec 2026 | End credits with texts that stand still on the smoothly scrolling ground, and a standstill for the logo page | `68a2dd1f38070f87e13da2ad88a4b402b1f4cdcb` |
 | v0.80F | 2 Dec 2026 | The next round is made during the black screen; stage music starts with the scroll | `ecf5c1fe2a877ccc7d0726139542ec4e224a0fb9` |
@@ -264,7 +269,7 @@ Put it next to `build.py` as `zanac.rom` (or set `ZANAC_ROM`), put sjasmplus on 
 python build.py
 ```
 
-The ROM is written to `build/` (version v1.0: SHA-1 `9c42a978c1dcf041b801831a611a24338dfe1867`) and the IPS
+The ROM is written to `build/` (version v1.1: SHA-1 `148275c4e36c504a46bc4157059c1b2fc8f6b4e6`) and the IPS
 patch to `patch/`.
 
 Build options (environment variables): `HUDROWS=2` updates two status bar rows per frame, `NOLATERSND=1` and `NOLATERHUD=1`

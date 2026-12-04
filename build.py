@@ -10,7 +10,7 @@ original = bytes(rom)
 if hashlib.sha1(rom).hexdigest() != '46e9ed7b7f6dfda8eee266476c9ebc4dd9d8fcc2':
     print('warning: not the ROM this was made for (SHA-1 46e9ed7b7f6dfda8eee266476c9ebc4dd9d8fcc2)')
 POOLMAX = 112
-RELEASE = 'Zanac A.I. Enhanced - Compile (1986)[Enhanced by The File-Hunter v1.0].rom'
+RELEASE = 'Zanac A.I. Enhanced - Compile (1986)[Enhanced by The File-Hunter v1.1].rom'
 B = os.path.join(R, 'build'); os.makedirs(B, exist_ok=True)
 
 # ---- per round: tile codes that may be redefined (status bar pairs and the cells of texts that stay put): not shown on the

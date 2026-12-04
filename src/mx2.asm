@@ -68,6 +68,7 @@ PSG2ON      EQU     #D1D7               ; 1 = the sound effects go to it
 GOD         EQU     #D1D8               ; invincibility: 0 no, 1 invisible, 2 unlimited lives
 PANAFAST    EQU     #D1D9               ; Panasonic: what port 41h gets for the main loop (0 = 5.37 MHz)
 FADE        EQU     #D1EC               ; 4 bytes: the fade before the end credits (fadehooks.asm, fade_isr in swap.asm)
+STAYQ       EQU     #490A               ; fadehooks.asm (a place of the original in page 1): Z = this stream change stays as it is
 KEEPALC     EQU     #D1F0               ; word, a ROM address: high byte not 0 = this round change is ours, the ALC is kept
 STARTLV     EQU     #D1EB               ; debug screen: the round a new game starts in, 0 = not chosen (round 1)
 MCUR        EQU     #D1DA               ; debug screen: the line of the arrow
@@ -3289,6 +3290,8 @@ start_level: jr     z,.k
 ; the map stream's round change (command 96DEh, patched in build.py): the game loads the new map without a pause and goes on.  Here the
 ; round changes as it does after a boss: the new map pointer in E722h and bit 5 of E102h, so that the game wipes the screen and
 ; changes round at the wipe.
+; Nor does the change at the end of the short stretch of round 2 that a warp circle leads to (map AD4Bh, 50 rows, then the start of
+; round 2): the circle has just changed with a wipe, and the tiles stay the same.  (STAYQ, in fadehooks.asm, tells.)
 ; Round 7 does not change round here: its map stream loops back to its own start (B785h) until the last boss is beaten, and the game
 ; then goes to round 8 by its own route (with its own fade).  Nor does the ending (bit 3 of E102h): its map stream uses the same
 ; command, and a wipe there stops the credits.  In both the command is left as it is.
@@ -3296,7 +3299,7 @@ round_hook: ld      a,(#E102)
             and     8
             jp      nz,#9433
             ld      a,(#E701)
-            cp      7
+            call    STAYQ
             jp      z,#9433
             ld      (#E722),hl
             ld      (KEEPALC),hl        ; the ALC stays as at the original's change (alc_zero, alc_add in fadehooks.asm)

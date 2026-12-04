@@ -770,7 +770,7 @@ GLYPHS:     db      #60,#70,#78,#7C,#78,#70,#60,#00, #90,#90,#90,#90,#90,#90,#90
 ; rows 5..9 of the title screen
 LOGOMAP:    INCBIN  "../build/title_logo.bin"
 ; row, column, colour, text
-FIXED:      db      1,28,T_PLAIN,C_SMALLV,"1.0",0
+FIXED:      db      1,28,T_PLAIN,C_SMALLV,"1.1",0
             db      8,5,T_PLAIN,"ENHANCED MSX2 VERSION",0
             db      9,7,T_PLAIN,"BY THE FILE-HUNTER",0
             db      12,2,T_PLAIN,"MSX GENERATION",0
